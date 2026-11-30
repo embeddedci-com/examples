@@ -98,7 +98,8 @@ class Emu:
 
     def stat(self):
         """``prog_emu stat`` as a dict of lines: stat, high_ns, low_ns, crc, size, <proto>..."""
-        m = self.node.cmd("prog_emu stat", r"(?s)PROG_EMU stat .*?PROG_EMU size[^\r\n]*\r\n")
+        # A stat with timing warnings is a few KB of console text: more than 3 s at times.
+        m = self.node.cmd("prog_emu stat", r"(?s)PROG_EMU stat .*?PROG_EMU size[^\r\n]*\r\n", timeout=10.0)
         out = {}
         for line in m.group(0).splitlines():
             parts = line.split(None, 2)

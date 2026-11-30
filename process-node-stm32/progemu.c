@@ -324,6 +324,12 @@ static uint32_t s_sync_n, s_bad_sync, s_breaks, s_u_fe, s_u_pe, s_u_ne, s_u_ore,
 
 static uint32_t s_hold;
 static uint8_t s_holdv;
+static uint32_t s_guard_bits = 128U;
+
+void pe_updi_guard(unsigned bits)
+{
+    s_guard_bits = bits;
+}
 
 void pe_updi_hold(uint32_t until)
 {
@@ -374,9 +380,11 @@ static void updi_next(uint32_t t_rx)
 {
     if (s_txh != s_txt)
     {
-        /* answer two bit times after the request ended (we are mid first stop bit now): the pod's
-           receiver is done with its own second stop bit by then */
-        uint32_t target = t_rx + 2U * s_bit_cyc;
+        /* answer after the guard time: RXNE comes mid first stop bit, the request's second stop bit
+           ends 1.5 bit times later, and the chip stays quiet for CTRLA.GTVAL bit times after it. A
+           reply sooner than that can start while the host's half-duplex receiver still ignores the
+           line, and the host loses the byte (a "no answer" now and then). */
+        uint32_t target = t_rx + (3U * s_bit_cyc) / 2U + s_guard_bits * s_bit_cyc;
         if (s_holdv)
         {
             if ((int32_t)(s_hold - target) > 0) target = s_hold;   /* an ACK held until a write is done */
@@ -876,7 +884,11 @@ static void wires_start(const pe_chip_t *c)
     g.Pull = GPIO_PULLUP;
     HAL_GPIO_Init(GPIOB, &g);
     g.Pin = GPIO_PIN_12;
-    g.Pull = GPIO_NOPULL;                         /* the pod holds a 10k pull-up on data */
+    /* The target's own pull-up on the data line, as a real board has one: the pod's LA channel may
+       have no pull resistor (LA9 to LA14 on v3 boards, LA14 here), and between frames nobody drives
+       the line. Floating, it picks up edges, and this emulator follows every edge (a burst of them
+       kept it in pe_poll and its console stopped answering). */
+    g.Pull = GPIO_PULLUP;
     g.Speed = GPIO_SPEED_FREQ_HIGH;
     HAL_GPIO_Init(GPIOB, &g);
     GPIOB->OSPEEDR |= (3UL << 24);
