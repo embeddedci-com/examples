@@ -49,6 +49,11 @@ void pe_updi_hold(uint32_t until)
     if ((int32_t)(until - pe_now) > 0) pe_now = until;
 }
 
+void pe_updi_guard(unsigned bits)
+{
+    (void)bits;                 /* the host harness has no wire timing */
+}
+
 void pe_updi_tx(const uint8_t *b, unsigned n)
 {
     prog_sim_uart_reply(g_sim, b, n);

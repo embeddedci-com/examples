@@ -88,6 +88,9 @@ extern const pe_chip_t pe_updi, pe_updi2, pe_updimega, pe_pic, pe_pic8, pe_pic18
 void pe_updi_tx(const uint8_t *b, unsigned n);
 /* The next reply byte is not sent before this cycle count (an ACK held until a write is done). */
 void pe_updi_hold(uint32_t until);
+/* The chip's guard time: idle bit times after the host's last stop bit before a reply starts
+   (CTRLA.GTVAL: 128 >> GTVAL, 128 after a reset or BREAK, 2 at GTVAL 6). */
+void pe_updi_guard(unsigned bits);
 /* us after a BREAK's low ends until its frame is over (2 stop bits at 300 baud); the host harness sets it. */
 extern uint32_t pe_break_frame_us;
 

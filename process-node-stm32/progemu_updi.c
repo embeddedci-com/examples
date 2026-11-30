@@ -61,7 +61,7 @@ typedef struct {
        start inside a window (TDebZ); a v2 EEPROM or fuse byte takes 10 ms to write; NVMPROG shows up
        a little after the reset release */
     uint8_t enabled, await, busy_on;
-    uint32_t t_open, t_close, busy_until, prog_at;
+    uint32_t t_open, t_close, busy_until, prog_at, nvm_busy_until;
     uint32_t timing_viol, drops, pulses;
     uint32_t bad_last;             /* the last bad frame: where (1 key, 2 opcode, 3 sync), its byte, the opcode */
     /* counters */
@@ -91,6 +91,8 @@ static int store_while_busy(void)
     return 0;
 }
 
+static void guard_update(void);
+
 static void reply(const uint8_t *b, size_t n) { pe_updi_tx(b, (unsigned)n); }
 static void ack(void) { uint8_t a = 0x40; C.tx_ack++; reply(&a, 1); }
 
@@ -107,7 +109,11 @@ static reg_t *find(uint32_t addr, uint32_t *off)
     return NULL;
 }
 
-static void nvm_busy(void) { C.busy = C.busy_polls; }
+/* The NVM controller reads busy for the next busy_polls status reads, but no longer than a real
+   page write takes: a host that comes back after a long pause (its task was preempted) must find
+   the write done, as on a real chip. */
+#define NVM_BUSY_MAX_US 20000U
+static void nvm_busy(void) { C.busy = C.busy_polls; C.nvm_busy_until = pe_now + NVM_BUSY_MAX_US * pe_cyc_us; }
 
 static uint8_t mrd(uint32_t addr)
 {
@@ -117,7 +123,8 @@ static uint8_t mrd(uint32_t addr)
         switch (addr - 0x1000)
         {
         case 0: return c->ctrla;
-        case 2: { uint8_t v = c->err; if (c->busy > 0) { v |= 1; c->busy--; }
+        case 2: { uint8_t v = c->err; if (c->busy > 0 && (int32_t)(c->nvm_busy_until - pe_now) <= 0) c->busy = 0;
+                  if (c->busy > 0) { v |= 1; c->busy--; }
                   if (is_busy10()) v |= 1;
                   return v; }
         case 6: return c->nv_data;
@@ -272,6 +279,14 @@ static void stcs(unsigned reg, uint8_t v)
         c->disabled = 1; c->prog = 0; c->enabled = 0; c->await = 0;
     }
     c->cs[reg & 15] = v;
+    if ((reg & 15) == 2) guard_update();
+}
+
+/* CTRLA.GTVAL (bits 2:0): 128 >> GTVAL idle bits before a reply (7 is reserved: 2). */
+static void guard_update(void)
+{
+    unsigned g = C.cs[2] & 7U;
+    pe_updi_guard(g >= 7U ? 2U : (128U >> g));
 }
 
 static void args_done(void)
@@ -442,6 +457,7 @@ static void brk(void)
     c->ps = P_SYNC;
     c->disabled = 0;
     c->cs[2] = c->cs[3] = 0;
+    guard_update();
     c->rpt = 0;
     c->na = 0;
     /* a BREAK enables the UPDI: the SYNC must follow within a few ms of its frame (pe_break_frame_us
@@ -528,6 +544,7 @@ static void chip_init(int nvm)
     c->r[R_SIG].base = 0x1100;
     c->r[R_SIG].size = 16;
     c->cs[0] = 0x30;
+    guard_update();
     c->ps = P_SYNC;
     c->pb_reg = -1;
     pb_clear();

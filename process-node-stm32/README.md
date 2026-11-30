@@ -254,7 +254,7 @@ instead of those, not with them):
 | Pod | Node | Used by | Notes |
 |---|---|---|---|
 | LA13 | PB14 | clock: PIC ICSPCLK, C2CK, TPICLK, PDI_CLK | input with pull-up, EXTI on both edges |
-| LA14 | PB12 | data: ICSPDAT, C2D, TPIDATA, PDI_DATA | input; push-pull only while the chip drives it, released on the next clock edge; the pod holds a 10k pull-up |
+| LA14 | PB12 | data: ICSPDAT, C2D, TPIDATA, PDI_DATA | input with the node's own pull-up; push-pull only while the chip drives it, released on the next clock edge. The data line needs a pull-up while it is released: v3 pods have no pull resistor on LA9 to LA14 (only LA1 to LA6 pull up), so the target provides it, as the node does here. On your own bench use a pod channel with a pull-up for data, or put a 10k pull-up on the target. |
 | LA5 | PB0 | PIC MCLR, TPI RESET (`"reset":5`) | input with pull-up, EXTI on both edges; the pod drives it open drain. The pod's own reset pin is wired to the NRST of the F446 and must not be used. PB0 is the alarm output again after `prog_emu stop` |
 | LA7 | PC10 | UPDI (`data` = 7) | USART3 in single-wire half duplex, 8E2, open drain |
 
