@@ -14,9 +14,9 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Submit job to EmbeddedCI
-        uses: embeddedci-com/submit-job-action@main
+        uses: embeddedci-com/submit-job-action@v1
         with:
-          api_url: ${{ secrets.EMBEDDEDCI_API_URL }}
+          api_url: https://www.embeddedci.com
           api_key: ${{ secrets.EMBEDDEDCI_API_KEY }}
           source_path: scenario-sensors-stm32
           ref: ${{ github.ref }}
