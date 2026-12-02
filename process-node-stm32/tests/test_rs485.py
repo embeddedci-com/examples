@@ -30,6 +30,10 @@ pytestmark = [pytest.mark.hardware, pytest.mark.rs485, pytest.mark.needs_new_wir
 SLAVE = 1
 
 
+# The slowest round trip to the pod (of ten pings) at which host-switched DE is tested: USB
+# and Ethernet stay well under it, a Wi-Fi link does not.
+HOST_DE_MAX_RT_S = 0.010
+
 class Bus:
     """The master and the mock's console take turns: the pod runs one UART session at a time, and
     the node's console (LA3/LA4) and the master (LA7/LA8) are two. Switching closes one and opens
@@ -37,6 +41,7 @@ class Bus:
 
     def __init__(self, benchpod, wiring, node):
         self.bp, self.wiring, self.node = benchpod, wiring, node
+        self._rt = None
         self.master = None
 
     def cmd(self, line, pattern):
@@ -66,7 +71,27 @@ class Bus:
                                    tx=self.wiring.sensor_uart_tx, de=self.wiring.drdy if de else None,
                                    baud=baud, pod_de=pod_de,
                                    parity=par, stop_bits=int(fmt[2]) if stop_bits is None else stop_bits)
+        if de and not pod_de and self.link_rt() > HOST_DE_MAX_RT_S:
+            # Host-switched DE: the request's bytes reach the pod over the UART stream and DE's
+            # release over the command connection. On a slow, jittery link (Wi-Fi: round trips of
+            # 10 to 30 ms) DE drops mid-frame or is still up when the device answers, whatever
+            # margin the master waits: the mock then sees undriven bytes and bad CRCs. Pod-switched
+            # DE (pod_de, the tests below) is the answer there; these tests need USB or Ethernet.
+            pytest.skip(f"host-switched DE needs a fast link to the pod (slowest of ten pings "
+                        f"{self.link_rt() * 1000:.0f} ms, over {HOST_DE_MAX_RT_S * 1000:.0f} ms): "
+                        f"run over USB or Ethernet; pod-switched DE covers slow links")
         return self.master
+
+    def link_rt(self) -> float:
+        """The slowest of ten round trips to the pod, in seconds (measured once)."""
+        if self._rt is None:
+            rt = 0.0
+            for _ in range(10):
+                t0 = time.monotonic()
+                self.bp.ping()
+                rt = max(rt, time.monotonic() - t0)
+            self._rt = rt
+        return self._rt
 
     @property
     def m(self):
