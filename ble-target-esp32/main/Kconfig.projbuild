@@ -1,0 +1,26 @@
+menu "BLE test target"
+
+config BPT_MARKER_GPIO
+    int "Timing marker GPIO (-1: off)"
+    range -1 48
+    default 4
+    help
+        Pulses high on connect, disconnect, subscribe and each notification, so a logic
+        analyzer can line BLE events up with current or other signals.
+
+config BPT_MARKER_PULSE_US
+    int "Timing marker pulse length (us)"
+    range 1 10000
+    default 100
+
+config BPT_ADV_INTERVAL_MS
+    int "Advertising interval (ms)"
+    range 20 10240
+    default 100
+
+config BPT_NOTIFY_PERIOD_MS
+    int "Default counter notification period (ms)"
+    range 10 60000
+    default 1000
+
+endmenu
