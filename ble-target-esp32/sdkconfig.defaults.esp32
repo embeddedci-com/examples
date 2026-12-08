@@ -1,0 +1,3 @@
+# Original ESP32: BLE only in the controller (no Classic), saves RAM
+CONFIG_BTDM_CTRL_MODE_BLE_ONLY=y
+CONFIG_BTDM_CTRL_MODE_BTDM=n

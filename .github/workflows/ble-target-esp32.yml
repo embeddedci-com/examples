@@ -1,0 +1,43 @@
+name: BLE target (ESP32 build)
+
+# Builds ble-target-esp32 for the original ESP32, the ESP32-C3 and the ESP32-S3 with ESP-IDF, and
+# keeps the images as workflow artifacts. No hardware.
+on:
+  push:
+    paths:
+      - "ble-target-esp32/**"
+      - ".github/workflows/ble-target-esp32.yml"
+  pull_request:
+    paths:
+      - "ble-target-esp32/**"
+      - ".github/workflows/ble-target-esp32.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [esp32, esp32c3, esp32s3]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build
+        uses: espressif/esp-idf-ci-action@v1.2.0
+        with:
+          esp_idf_version: v6.1.1
+          target: ${{ matrix.target }}
+          path: ble-target-esp32
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ble-target-${{ matrix.target }}
+          path: |
+            ble-target-esp32/build/ble-target-esp32.bin
+            ble-target-esp32/build/bootloader/bootloader.bin
+            ble-target-esp32/build/partition_table/partition-table.bin
+            ble-target-esp32/build/flasher_args.json
