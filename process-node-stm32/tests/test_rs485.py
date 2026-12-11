@@ -144,6 +144,23 @@ def test_coils_and_echo(bus):
     assert m.echo(SLAVE, 0xA55A) == 0xA55A
 
 
+def test_long_reply_at_1200_baud_does_not_trip_the_watchdog(bus):
+    """A full-size echo at 1200 baud: the 256-byte reply takes about 2.3 s on the wire, longer than
+    the node's ~2 s watchdog, so the reply loop must kick it (else the node resets mid-reply)."""
+    def uptime_ms():
+        return int(re.search(r"\buptime_ms=(\d+)", bus.cmd("info", r"INFO ([^\r\n]*)\r\n").group(1)).group(1))
+
+    bus.start(baud=1200, fmt="8E1", delay_us=5000)
+    before = uptime_ms()
+    m = bus.m
+    data = bytes(range(250))                     # 1 + 1 + 2 + 250 + 2 = 256 bytes, the RTU limit
+    req = bytes([SLAVE, 0x08, 0x00, 0x00]) + data
+    m.send(req + crc16(req))
+    reply = m.receive(want=len(req) + 2, timeout=6.0)
+    assert reply == req + crc16(req), f"{len(reply)} of {len(req) + 2} bytes"
+    assert uptime_ms() > before, "the node rebooted during the reply (watchdog)"
+
+
 @pytest.mark.parametrize("pdu,code", [
     (struct.pack(">BHH", 0x2B, 0, 0), 0x01),        # no such function
     (struct.pack(">BHH", 0x03, 63, 2), 0x02),       # past the last holding register
