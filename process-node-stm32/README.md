@@ -518,3 +518,37 @@ each run measured is printed (`-s`) and appended to `$PROG_EMU_TIMING_LOG`. See
 (echo), periodic timing from the pod's timestamps, bursts within and beyond the pod's RX
 ring (overflow accounting), listen mode on either side (no ACK, error counters),
 125k/250k/500k(/1M), a bitrate mismatch, and the pod's termination switch.
+
+## Digital subset on NUCLEO-H753ZI
+
+The separate [H753 build](h753/) runs the process-node lifecycle and Bosch environment
+tests with the same environmental driver and compensation code. Use the explicit pytest
+file below. The normal F446 suite assumes switched DUT power, SWD and an MCP2515.
+
+Power and program this board from CN1 (onboard ST-LINK). Leave CN13, pod power, VREF
+and SWD disconnected. Use 3.3 V LA levels. Connect common ground first. This fixture
+uses LA1 for **data** and LA2 for **clock**, reversed from the F446 fixture.
+
+| Pod | H753ZI MB1364 | Function |
+|---|---|---|
+| GND | CN7 GND | Common ground |
+| LA1 | CN7 D14 / PB9 | I2C1 SDA |
+| LA2 | CN7 D15 / PB8 | I2C1 SCL |
+| LA3 | CN10 D1 / PB6 | USART1 TX from node |
+| LA4 | CN10 D0 / PB7 | USART1 RX into node |
+
+From this directory, set STLINK_SERIAL to the Nucleo probe serial and BENCHPOD_CONNECTION
+to the digital pod. The programming command replaces the target application.
+
+```sh
+make -C h753 deps
+make -C h753
+openocd -f interface/stlink.cfg -c "transport select swd; adapter serial ${STLINK_SERIAL:?}" \
+  -f target/stm32h7x.cfg -c "adapter speed 1000; program h753/build/process-node-h753.elf verify reset exit"
+pytest -v tests/h753_hil.py --benchpod-connection="${BENCHPOD_CONNECTION:?}"
+```
+
+The console accepts `info`, `reset`, `wdt stall` and `env [on|off]` at 115200 8N1.
+The suite exercises uptime, software and watchdog resets, BME280, BMP280, stuck
+readings and a temperature ramp. It does not exercise a physical power cycle, pod
+flashing, CAN, analog, generic bus commands or the programming emulators.

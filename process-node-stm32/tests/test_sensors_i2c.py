@@ -27,9 +27,9 @@ def _env_ok(node, chip, addr, timeout=4.0):
 def test_bme280_through_env_driver(node, wiring, sensors):
     bme = sensors.start("bme280", instance="env", pins=i2c_pins(wiring), address=0x76,
                         values={"temperature_c": 21.5, "pressure_pa": 95000, "humidity_pct": 48})
-    node.env("on")
-    e = _env_ok(node, "bme280", 0x76)
-    e = wait_for(node.env, lambda e: e["reads"] > 0, timeout=2.0, what="a first reading")
+    before = node.env("on")["reads"]
+    _env_ok(node, "bme280", 0x76)
+    e = wait_for(node.env, lambda e: e["reads"] > before, timeout=2.0, what="a fresh reading")
     assert abs(e["temp_c"] - 21.5) <= 0.1 and abs(e["press_pa"] - 95000) <= 3 \
         and abs(e["hum_pct"] - 48.0) <= 0.3, e
     # The driver's setup reached the part: normal mode, humidity oversampling x1.
@@ -46,9 +46,10 @@ def test_bme280_through_env_driver(node, wiring, sensors):
 def test_bmp280_at_its_alternate_address(node, wiring, sensors):
     sensors.start("bmp280", instance="env", pins=i2c_pins(wiring), address=0x77,
                   values={"temperature_c": 30.0, "pressure_pa": 100000})
-    node.env("on")
+    before = node.env("on")["reads"]
     _env_ok(node, "bmp280", 0x77)
-    e = wait_for(node.env, lambda e: e["reads"] > 0, timeout=2.0, what="a first reading")
+    e = wait_for(node.env, lambda e: e["reads"] > before, timeout=2.0, what="a fresh reading")
+    assert e["hum_pct"] == 0, e  # BMP280 has no humidity channel
     assert abs(e["temp_c"] - 30.0) <= 0.1 and abs(e["press_pa"] - 100000) <= 3, e
 
 

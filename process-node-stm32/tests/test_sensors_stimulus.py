@@ -17,8 +17,8 @@ pytestmark = [pytest.mark.hardware, pytest.mark.sensors_i2c, pytest.mark.sensors
 def test_ramp_read_back_over_time(node, wiring, sensors):
     sensors.start("bme280", instance="env", pins=i2c_pins(wiring), address=0x76,
                   values={"temperature_c": 20.0})
-    node.env("on")
-    wait_for(node.env, lambda e: e["status"] == "ok" and e["reads"] > 0, timeout=4.0,
+    before = node.env("on")["reads"]
+    wait_for(node.env, lambda e: e["status"] == "ok" and e["reads"] > before, timeout=4.0,
              what="the env driver to find the BME280")
     sensors.load_stimulus(local_def("ramp_temperature"))
     sensors.start_stimulus()

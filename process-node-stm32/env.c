@@ -1,7 +1,11 @@
 #include "env.h"
 #include "i2ctarget.h"
 #include "bmp280_comp.h"
+#ifdef STM32H753xx
+#include "h753/bus.h"
+#else
 #include "stm32f4xx_hal.h"
+#endif
 
 #define BMP280_CHIP_ID 0x58U
 #define BME280_CHIP_ID 0x60U
@@ -16,14 +20,14 @@
 #define REG_DATA 0xF7U
 #define I2C_TIMEOUT_MS 10U
 
-static I2C_HandleTypeDef g_i2c;
 static env_state_t g_env;
 static bmp280_calib_t g_calib;
 static bme280_hcalib_t g_hcalib;
 static uint32_t g_next_ms;
 static uint32_t g_fail_run;
+#ifndef STM32H753xx
+static I2C_HandleTypeDef g_i2c;
 static uint32_t g_hz = 100000U;
-static int g_enabled = 1;
 
 void HAL_I2C_MspInit(I2C_HandleTypeDef *hi2c)
 {
@@ -118,6 +122,10 @@ static int wr(uint8_t addr, uint8_t reg, uint8_t v)
     return 0;
 }
 
+#endif
+
+static int g_enabled = 1;
+
 static int probe(void)
 {
     static const uint8_t addrs[] = {0x76U, 0x77U};
@@ -178,6 +186,7 @@ static int read_sample(void)
     }
     int32_t t_fine;
     g_env.temp_dc = bmp280_temp_cdc(&g_calib, adc_t, &t_fine) / 10;
+    g_env.hum_dpct = 0; /* A BMP280 may have replaced a BME280. */
     g_env.press_pa = bmp280_press_pa(&g_calib, adc_p, t_fine);
     if (g_env.chip == ENV_CHIP_BME280)
     {
