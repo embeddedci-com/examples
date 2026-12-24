@@ -11,6 +11,7 @@
 #include "rl78emu.h"
 
 #include "dwt.h"
+#include "progemu.h"
 #include "stm32f4xx.h"
 #include "stm32f4xx_hal.h"
 
@@ -21,6 +22,7 @@
    longer than a programmer holds TOOL0 low after reset (rl78emu_init fills it anyway) */
 __attribute__((section(".noinit"))) static rl78emu_t s_emu;
 static uint32_t s_bit_ns = 8681U;
+static uint32_t s_rx_cyc;    /* when the last byte arrived (RXNE seen) */
 
 bool rl78emu_strap(void)
 {
@@ -41,8 +43,8 @@ bool rl78emu_strap(void)
 
 static uint32_t brr_for(uint32_t baud)
 {
-    /* 16 MHz, oversampling by 16: 115200 -> 8.6875 (0x8B), 250k/500k/1M divide exactly */
-    return (SystemCoreClock + baud / 2U) / baud;
+    /* USART1's bus is 16 MHz, oversampling by 16: 115200 -> 8.6875 (0x8B), 250k/500k/1M divide exactly */
+    return (HAL_RCC_GetPCLK2Freq() + baud / 2U) / baud;
 }
 
 static void port_baud(void *ctx, uint32_t baud)
@@ -58,9 +60,13 @@ static void port_send(void *ctx, const uint8_t *buf, size_t len)
 {
     (void)ctx;
     /* An RL78 checks one stop bit and answers soon after it (measured on a real part: ~90 us after
-       the start of the command's last byte at 115200), so the reply begins inside the programmer's
-       second stop bit. RXNE comes in the middle of the first one: one bit later is the same spot. */
-    dwt_delay_us(s_bit_ns / 1000U);
+       the start of the command's last byte at 115200, a third of a bit into the programmer's second
+       stop bit). RXNE came in the middle of the first one: wait out its other half, counted from
+       RXNE so the frame's checksum and the rest of this code are not added to it. A reply that
+       starts after the second stop bit does not test the programmer. */
+    while (dwt_cycles() - s_rx_cyc < s_bit_ns / 2000U * (SystemCoreClock / 1000000U))
+    {
+    }
     /* our own bytes come back on RX in half-duplex mode: keep the receiver off while sending */
     USART1->CR1 &= ~USART_CR1_RE;
     for (size_t i = 0; i < len; i++)
@@ -81,7 +87,8 @@ static void port_send(void *ctx, const uint8_t *buf, size_t len)
 void rl78emu_main(void)
 {
     dwt_init();
-    /* A fresh part, set up while the programmer still holds TOOL0 low: ~5.6 ms at 16 MHz, so the
+    progemu_clock_fast();        /* at 16 MHz a reply starts too late: see port_send */
+    /* A fresh part, set up while the programmer still holds TOOL0 low: under 6 ms, so the
        programmer must hold it at least that long after the reset (the real part needs 723 us +
        tHD; tests/rl78_programmer.py holds 10 ms). */
     const rl78emu_port_t port = {port_send, port_baud, NULL};
@@ -118,6 +125,7 @@ void rl78emu_main(void)
         }
         if ((sr & USART_SR_RXNE) != 0U)
         {
+            s_rx_cyc = dwt_cycles();
             rl78emu_rx(&s_emu, (uint8_t)USART1->DR);
             last = HAL_GetTick();
         }

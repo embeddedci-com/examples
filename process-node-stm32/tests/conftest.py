@@ -253,7 +253,10 @@ class Node:
         self.uart = None
 
     def open(self):
-        self._session = self._bp.open_uart(rx=self._wiring.uart_rx, tx=self._wiring.uart_tx)
+        # The console loses characters sent back to back while a chip emulator (prog_emu) keeps the
+        # core busy: 1 ms between them, where the pod can do it.
+        gap = {"tx_gap_us": 1000} if self._bp.supports("uart_tx_gap") else {}
+        self._session = self._bp.open_uart(rx=self._wiring.uart_rx, tx=self._wiring.uart_tx, **gap)
         self.uart = self._session.__enter__()
 
     def close(self):
