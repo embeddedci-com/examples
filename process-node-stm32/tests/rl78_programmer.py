@@ -47,7 +47,7 @@ class Rl78Programmer:
         self.timeout = timeout
         #: Idle time after each sent byte: an RL78 below 16 MHz needs at least 136/fCLK - 8 us.
         self.tx_gap_us = tx_gap_us
-        self.stop_bits = 2 if bp.supports("uart_tx_gap") else 1
+        self.stop_bits = 2 if bp.capabilities.gateware >= 78 else 1
         self.uart = None
         self.baud = 115200
         self._rx = b""

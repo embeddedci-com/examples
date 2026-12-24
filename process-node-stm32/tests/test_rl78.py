@@ -69,14 +69,20 @@ def test_replies_during_the_second_stop_bit(rl78):
 
 def test_gap_between_bytes(benchpod, rl78):
     """tx_gap_us: a target at a low clock needs time between the bytes it receives. 174 us is the
-    guide's minimum until Baud Rate Set (0.75 MHz), 9 us the one at 8 MHz."""
+    guide's minimum until Baud Rate Set (0.75 MHz), 9 us the one at 8 MHz; the pod's FPGA times
+    those (gateware v78) and its firmware 2 ms, a slow console's."""
     if not benchpod.supports("uart_tx_gap"):
-        pytest.skip("the pod's firmware has no tx_gap_us (uart_tx_gap, gateware v78): update it")
+        pytest.skip("the pod's firmware has no tx_gap_us (uart_tx_gap): update it")
     image = os.urandom(BLOCK)
     try:
-        for gap in (174, 9):
+        for gap in (174, 9, 2000):
             rl78.tx_gap_us = gap
             rl78.enter()
+            if gap == 2000:                         # a block takes seconds: the signature will do
+                t0 = time.monotonic()
+                assert rl78.signature()["name"] == "R5F100LE"
+                assert time.monotonic() - t0 >= 4 * 0.002    # 5 bytes, 4 gaps
+                continue
             rl78.erase(0x002000)
             rl78.program(0x002000, image)
             assert rl78.verify(0x002000, image)
