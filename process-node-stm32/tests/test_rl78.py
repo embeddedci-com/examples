@@ -60,6 +60,30 @@ def test_entry_and_signature(rl78):
                    "data_end": 0x0F1FFF, "version": "V1.23"}
 
 
+def test_replies_during_the_second_stop_bit(rl78):
+    """The target answers before the programmer's two stop bits are over: no byte may be lost."""
+    rl78.enter()
+    for _ in range(100):
+        assert rl78.signature()["name"] == "R5F100LE"
+
+
+def test_gap_between_bytes(benchpod, rl78):
+    """tx_gap_us: a target at a low clock needs time between the bytes it receives. 174 us is the
+    guide's minimum until Baud Rate Set (0.75 MHz), 9 us the one at 8 MHz."""
+    if not benchpod.supports("uart_tx_gap"):
+        pytest.skip("the pod's firmware has no tx_gap_us (uart_tx_gap, gateware v78): update it")
+    image = os.urandom(BLOCK)
+    try:
+        for gap in (174, 9):
+            rl78.tx_gap_us = gap
+            rl78.enter()
+            rl78.erase(0x002000)
+            rl78.program(0x002000, image)
+            assert rl78.verify(0x002000, image)
+    finally:
+        rl78.tx_gap_us = 0
+
+
 def test_program_verify_checksum(rl78):
     rl78.enter()
     image = os.urandom(2 * BLOCK)

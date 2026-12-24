@@ -182,7 +182,8 @@ this board with no RL78 on the bench:
   guide's frames, checksums and status codes. Like real flash, a byte is written only when blank
   (an erase comes first), and the security flags are enforced.
 - The line is open drain, single-wire half duplex, 1 stop bit from the emulator (a programmer sends
-  2). It answers no sooner than the end of the programmer's second stop bit.
+  2). Like a real RL78 it answers during the programmer's second stop bit. A pod with gateware before
+  v78 does not hear that, so `tests/rl78_programmer.py` sends one stop bit there.
 - TOOL0 has to stay low for about 6 ms after the reset release (the emulator sets up its flash in
   that time). A real RL78 needs only 723 us plus tHD, so a programmer written for the real part
   should hold it longer when it runs against this board.
@@ -192,7 +193,7 @@ this board with no RL78 on the bench:
 `tests/rl78_programmer.py` is a minimal Protocol A programmer over the BenchPod's one-wire UART
 (`open_uart(half_duplex=True, entry=UartEntry(...))`, pod firmware with gateware v57), and
 `tests/test_rl78.py` (marker `rl78`) runs it against the emulator: entry and signature, program,
-verify and checksum, data flash, parameter errors, every baud rate, security, and a normal boot
+verify and checksum, replies during the second stop bit, a gap between the sent bytes (`tx_gap_us`), data flash, parameter errors, every baud rate, security, and a normal boot
 afterwards. The protocol core (`rl78emu.c`) is also covered on the host by
 `tests/test_rl78emu.c` (`make test-host`).
 

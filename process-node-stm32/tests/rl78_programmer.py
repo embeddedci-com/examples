@@ -6,6 +6,9 @@ TOOL0 is one LA channel. The pod holds it low through the target's reset, releas
 3AH single-wire mode byte, and then talks to the boot ROM on the same wire: the programmer sends
 two stop bits, the target answers with one. In half duplex the pod does not read back its own
 bytes, so unlike a USB-serial programmer there is no echo to strip.
+
+The target answers during the programmer's second stop bit. A pod with gateware before v78 does not
+listen yet at that point and loses the first bytes, so there the programmer sends one stop bit.
 """
 
 from __future__ import annotations
@@ -38,10 +41,13 @@ class Rl78Error(Exception):
 
 
 class Rl78Programmer:
-    def __init__(self, bp, tool0, timeout: float = 2.0) -> None:
+    def __init__(self, bp, tool0, timeout: float = 2.0, tx_gap_us: int = 0) -> None:
         self.bp = bp
         self.tool0 = tool0
         self.timeout = timeout
+        #: Idle time after each sent byte: an RL78 below 16 MHz needs at least 136/fCLK - 8 us.
+        self.tx_gap_us = tx_gap_us
+        self.stop_bits = 2 if bp.supports("uart_tx_gap") else 1
         self.uart = None
         self.baud = 115200
         self._rx = b""
@@ -49,8 +55,9 @@ class Rl78Programmer:
     # -- link --------------------------------------------------------------------------------
 
     def _open(self, baud: int, entry: Optional[UartEntry]) -> None:
-        self.uart = self.bp.open_uart(rx=self.tool0, half_duplex=True, baud=baud, stop_bits=2,
-                                      entry=entry, encoding="latin-1")
+        self.uart = self.bp.open_uart(rx=self.tool0, half_duplex=True, baud=baud,
+                                      stop_bits=self.stop_bits, entry=entry, encoding="latin-1",
+                                      **({"tx_gap_us": self.tx_gap_us} if self.tx_gap_us else {}))
         self.baud = baud
         self._rx = b""
 

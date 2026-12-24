@@ -57,10 +57,10 @@ static void port_baud(void *ctx, uint32_t baud)
 static void port_send(void *ctx, const uint8_t *buf, size_t len)
 {
     (void)ctx;
-    /* The programmer sends 2 stop bits and, on a shared wire, cannot hear a reply that starts
-       before its own frame has ended. RXNE comes in the middle of the first stop bit, so wait
-       out the rest of both, plus a short turnaround, as the RL78 itself takes tens of us. */
-    dwt_delay_us((s_bit_ns * 2U) / 1000U + 20U);
+    /* An RL78 checks one stop bit and answers soon after it (measured on a real part: ~90 us after
+       the start of the command's last byte at 115200), so the reply begins inside the programmer's
+       second stop bit. RXNE comes in the middle of the first one: one bit later is the same spot. */
+    dwt_delay_us(s_bit_ns / 1000U);
     /* our own bytes come back on RX in half-duplex mode: keep the receiver off while sending */
     USART1->CR1 &= ~USART_CR1_RE;
     for (size_t i = 0; i < len; i++)
