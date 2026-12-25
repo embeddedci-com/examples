@@ -5,6 +5,7 @@
 
 #include <string.h>
 
+#include "bench_cmds.h"
 #include "dwt.h"
 #include "stm32f4xx_hal.h"
 #include "uart3.h"
@@ -205,6 +206,9 @@ void rs485_service(void)
     wait_until(last, wait > s_t35_cyc ? wait : s_t35_cyc);
     for (size_t i = 0; i < rn; i++)
     {
+        /* a long reply at a low baud rate outlasts the ~2 s watchdog (256 bytes at 1200 baud
+           8E1 take about 2.3 s), and the main loop only kicks it between frames */
+        node_kick();
         uint32_t t = dwt_cycles();
         if (s_st.de && de_high())
         {
