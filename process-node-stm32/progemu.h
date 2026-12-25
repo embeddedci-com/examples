@@ -103,4 +103,7 @@ void progemu_help(void);
 /* 1 while an emulator runs (the USART3 and PB12/PB14/PB0 users must stay off). */
 int  progemu_active(void);
 
+/* The core at 128 MHz, the peripheral buses still at 16 MHz (progemu.c). */
+void progemu_clock_fast(void);
+
 #endif

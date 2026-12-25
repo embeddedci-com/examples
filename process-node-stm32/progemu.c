@@ -53,7 +53,7 @@ static void tim6_scale(int up)
     }
 }
 
-static void clock_fast(void)
+void progemu_clock_fast(void)
 {
     if (s_fast)
     {
@@ -983,7 +983,7 @@ static void pe_start(const pe_chip_t *c)
     pe_stop();
     rs485_stop();
     uart3_close();
-    clock_fast();
+    progemu_clock_fast();
     dwt_init();
     pe_cyc_us = SystemCoreClock / 1000000U;
     for (unsigned i = 0; i < NBIN - 1U; i++)
