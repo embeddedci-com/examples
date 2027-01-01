@@ -71,6 +71,10 @@ CASES = {
 }
 
 
+# quiet times (us) for test_no_pulse_lost_when_the_loop_leaves, around the pod's wait between two words
+IDLE_SWEEP_US = (106, 120, 130)
+
+
 # ---------------------------------------------------------------- helpers
 
 def _kv(line):
@@ -290,6 +294,30 @@ def test_erase_chip_and_flash(emu, case_name):
     assert hard == 0, stat["stat"]["_line"]
     # a few bytes through the console: dump agrees with the image
     assert emu.dump("flash", 0, 32) == img[:32]
+
+
+@pytest.mark.parametrize("name", ["pic18", "pic18q10"])
+def test_no_pulse_lost_when_the_loop_leaves(emu, name):
+    """The emulator's polling loop leaves after a quiet time and the next clock edge wakes it. With that time
+    near the pod's 100 us wait after each Program Data word, it leaves thousands of times in one job, often just
+    as an edge comes: none may be lost. A missed pulse is this test's failure, not an emulator limit."""
+    case = CASES[name]
+    seen = []
+    try:
+        for us in IDLE_SWEEP_US:
+            img = image_for(case)
+            emu.start(name)
+            emu.node.cmd(f"prog_emu idle {us}", r"PROG_EMU ok idle_us=\d+\r\n")
+            emu.stage(img)
+            st = emu.job(start_args(case, img))
+            stat = emu.stat()
+            report(name, f"flash, idle {us} us", stat)
+            good = st["result"] == "ok" and int(stat["crc"]["flash"], 16) == zlib.crc32(img)
+            seen.append((us, int(stat["stat"]["missed"]), good, stat.get("lost", {}).get("_line", "")[9:]))
+            emu.stop()
+    finally:
+        emu.stop()
+    assert all(missed == 0 and good for _, missed, good, _ in seen), seen
 
 
 def test_wrong_expect_id_stops_before_erasing(emu, case_name):

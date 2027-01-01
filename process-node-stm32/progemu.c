@@ -713,12 +713,14 @@ static uint32_t s_lines;                 /* the lines the loop watches (EXTI mas
 static int s_prev_rst;
 static uint32_t s_prev_idr;              /* the watched pin levels as of the last edge handled */
 static int s_pv;                         /* what the chip will drive after the next edge (peek) */
+#define IDLE_US 1000U
+static volatile uint32_t s_idle_us = IDLE_US;   /* quiet time before the loop leaves (`prog_emu idle`) */
 
 static void pe_poll(const pe_chip_t *c)
 {
     s_poll_entries++;
     uint32_t idle_t = DWT->CYCCNT;
-    const uint32_t idle_lim = 1000U * pe_cyc_us;
+    const uint32_t idle_lim = s_idle_us * pe_cyc_us;
     uint32_t spin = 0U, n = 0U;
     uint32_t prev = s_prev_idr;
     uint32_t last_look = idle_t, look = 0U, entry_edges = s_edges;
@@ -741,8 +743,13 @@ static void pe_poll(const pe_chip_t *c)
             if (DWT->CYCCNT - idle_t > idle_lim)
             {
                 /* quiet: leave, unless an edge slipped in between the last look and the pending-bit
-                   clear (a later one sets the bit again and wakes the interrupt) */
+                   clear (a later one sets the bit again and wakes the interrupt). The clear must have
+                   reached the EXTI before the pins are read, hence the read back: the write is buffered
+                   and APB2 runs at an eighth of the core clock, GPIOB at all of it. Without it, an edge
+                   just after the look was cleared too, the next edge woke the loop with the level
+                   back where it was, and the whole pulse was lost. */
                 EXTI->PR = lines;
+                (void)EXTI->PR;
                 if (((GPIOB->IDR ^ prev) & lines) == 0U)
                 {
                     break;
@@ -1039,6 +1046,7 @@ static void pe_start(const pe_chip_t *c)
         s_thr[i] = (uint32_t)(((uint64_t)q[i] * pe_cyc_us) / 10U);
     }
     s_burst_cyc = 100U * pe_cyc_us;
+    s_idle_us = IDLE_US;
     stats_reset();
     c->init();
     s_chip = c;
@@ -1304,7 +1312,7 @@ static void clear_counters(void)
 void progemu_help(void)
 {
     printf("  prog_emu <updi|updi2|updimega|pic|pic8|pic18|pic18q10|c2|c2early|tpi|tpi20|tpi40|tpi104|pdi>   the NUCLEO answers as that chip (see README)\r\n");
-    printf("  prog_emu stop | stat | clear | lock | dump <mem> <addr> <len> | list | trace [arm | <from> [<count>]]\r\n");
+    printf("  prog_emu stop | stat | clear | lock | idle <us> | dump <mem> <addr> <len> | list | trace [arm | <from> [<count>]]\r\n");
 }
 
 int progemu_command(char *cmd)
@@ -1361,6 +1369,19 @@ int progemu_command(char *cmd)
         }
         return 1;
     }
+    if (strcmp(sub, "idle") == 0)
+    {
+        char *a = strtok(NULL, " ");
+        uint32_t us = a != NULL ? (uint32_t)strtoul(a, NULL, 0) : 0U;
+        if (s_chip == NULL || us < 10U || us > 10000U)
+        {
+            printf("PROG_EMU err usage: prog_emu idle <us> (10 to 10000, running emulator needed)\r\n");
+            return 1;
+        }
+        s_idle_us = us;
+        printf("PROG_EMU ok idle_us=%lu\r\n", (unsigned long)us);
+        return 1;
+    }
     if (strcmp(sub, "lock") == 0)
     {
         if (s_chip == NULL)
@@ -1402,7 +1423,7 @@ int progemu_command(char *cmd)
             return 1;
         }
     }
-    printf("PROG_EMU err usage: prog_emu <proto>|stop|stat|clear|lock|dump|list (protos:");
+    printf("PROG_EMU err usage: prog_emu <proto>|stop|stat|clear|lock|idle|dump|list (protos:");
     for (unsigned i = 0; i < NCHIPS; i++)
     {
         printf(" %s", k_chips[i]->name);
