@@ -168,6 +168,10 @@ typedef struct {
 } gap_t;
 
 static volatile uint32_t s_edges, s_rise, s_fall, s_missed, s_late, s_nrst_edges;
+static uint16_t s_hw0;                   /* TIM12's count at s_rise = 0 (clk_count_start) */
+/* The first pulse the loop did not see: the clock edges before it was noticed, the edges since the loop was
+   entered, the longest time between two looks at the pins since the edge before, and that edge's age. */
+static struct { uint32_t edge, since_entry, look, gap; } s_lost;
 static gap_t s_hi, s_lo;               /* high time (rise to fall) and low time (fall to rise) */
 static uint32_t s_last_t, s_burst_cyc;
 static int s_prev_clk, s_first;
@@ -245,6 +249,8 @@ static uint32_t s_trn, s_evn, s_poll_entries, s_react_max, s_react_sum, s_react_
 static void stats_reset(void)
 {
     s_edges = s_rise = s_fall = s_missed = s_late = s_nrst_edges = 0U;
+    s_hw0 = (uint16_t)TIM12->CNT;
+    memset(&s_lost, 0, sizeof s_lost);
     s_trn = s_evn = 0U;
     s_rdbad = s_rdbad_first = 0U;
     s_poll_entries = s_react_max = s_react_sum = s_react_n = s_proc_max = s_proc_sum = s_proc_n = 0U;
@@ -700,8 +706,8 @@ static void updi_stop(void)
    handler is not re-entered) and stays until the lines have been quiet for 1 ms (100 us was the pod's PIC18 Q
    TPINT wait: leaving and re-entering between those commands damaged the stream). An edge is
    timestamped about 20 cycles (150 ns at 128 MHz) after it happened, and an edge that arrives while
-   the previous one is still handled is counted (`late`), a pending bit whose level did not change
-   (two edges between two looks) is `missed`. Other interrupts wait while the loop runs; the
+   the previous one is still handled is counted (`late`), a clock pulse that came and went between two
+   looks is `missed` (clk_count_start). Other interrupts wait while the loop runs; the
    watchdog is kicked from it. */
 static uint32_t s_lines;                 /* the lines the loop watches (EXTI mask bits = GPIOB pin bits) */
 static int s_prev_rst;
@@ -715,12 +721,16 @@ static void pe_poll(const pe_chip_t *c)
     const uint32_t idle_lim = 1000U * pe_cyc_us;
     uint32_t spin = 0U, n = 0U;
     uint32_t prev = s_prev_idr;
+    uint32_t last_look = idle_t, look = 0U, entry_edges = s_edges;
     s_defer = 1U;
     for (;;)
     {
         uint32_t lines = s_lines;
         uint32_t idr = GPIOB->IDR;
         uint32_t ch = (idr ^ prev) & lines;
+        uint32_t t = DWT->CYCCNT;
+        if (t - last_look > look) look = t - last_look;
+        last_look = t;
         if (ch == 0U)
         {
             if (s_fq_t != s_fq_h)
@@ -745,7 +755,6 @@ static void pe_poll(const pe_chip_t *c)
             }
             continue;
         }
-        uint32_t t = DWT->CYCCNT;
         prev = (prev & ~ch) | (idr & ch);
         idle_t = t;
         int before = s_drv;                    /* what the chip drove when the edge came */
@@ -800,6 +809,18 @@ static void pe_poll(const pe_chip_t *c)
                 else
                 {
                     gap_add(clk ? &s_lo : &s_hi, t - s_last_t);
+                }
+                /* at a falling edge: TIM12's filter has long passed this pulse's rising edge on */
+                if (!clk)
+                {
+                    if (s_lost.edge == 0U && (uint16_t)((uint16_t)TIM12->CNT - s_hw0) != (uint16_t)s_rise)
+                    {
+                        s_lost.edge = s_edges;
+                        s_lost.since_entry = s_edges - entry_edges;
+                        s_lost.look = look;
+                        s_lost.gap = t - s_last_t;
+                    }
+                    look = 0U;
                 }
                 s_last_t = t;
                 uint32_t proc = DWT->CYCCNT - t;
@@ -874,15 +895,41 @@ void EXTI0_IRQHandler(void)
     pe_poll(c);
 }
 
+/* TIM12 counts the clock's rising edges in hardware (PB14 = TIM12_CH1, external clock mode 1). The
+   loop above sees levels: a whole pulse between two looks leaves no trace in it, and the chip model is
+   one clock behind from there on. The counter's surplus is `missed`. Filter: 8 samples at 32 MHz. */
+static void clk_count_start(void)
+{
+    __HAL_RCC_TIM12_CLK_ENABLE();
+    TIM12->CR1 = 0U;
+    TIM12->CCMR1 = TIM_CCMR1_CC1S_0 | TIM_CCMR1_IC1F_1 | TIM_CCMR1_IC1F_0;
+    TIM12->CCER = 0U;                                                          /* rising edges */
+    TIM12->SMCR = TIM_SMCR_TS_2 | TIM_SMCR_TS_0 | TIM_SMCR_SMS_2 | TIM_SMCR_SMS_1 | TIM_SMCR_SMS_0;
+    TIM12->PSC = 0U;
+    TIM12->ARR = 0xFFFFU;
+    TIM12->EGR = TIM_EGR_UG;
+    TIM12->CR1 = TIM_CR1_CEN;
+    s_hw0 = (uint16_t)TIM12->CNT - (uint16_t)s_rise;
+}
+
+/* Clock pulses the loop did not see since stats_reset (modulo 65536). */
+static uint32_t clk_missed(void)
+{
+    return (uint16_t)((uint16_t)TIM12->CNT - s_hw0 - (uint16_t)s_rise);
+}
+
 static void wires_start(const pe_chip_t *c)
 {
     GPIO_InitTypeDef g = {0};
     __HAL_RCC_GPIOB_CLK_ENABLE();
     __HAL_RCC_SYSCFG_CLK_ENABLE();
     g.Pin = GPIO_PIN_14;
-    g.Mode = GPIO_MODE_INPUT;
+    g.Mode = GPIO_MODE_AF_PP;                 /* TIM12_CH1 counts it; the input register and EXTI still see the pin */
+    g.Alternate = GPIO_AF9_TIM12;
     g.Pull = GPIO_PULLUP;
     HAL_GPIO_Init(GPIOB, &g);
+    clk_count_start();
+    g.Mode = GPIO_MODE_INPUT;
     g.Pin = GPIO_PIN_12;
     /* The target's own pull-up on the data line, as a real board has one: the pod's LA channel may
        have no pull resistor (LA9 to LA14 on v3 boards, LA14 here), and between frames nobody drives
@@ -1075,6 +1122,7 @@ static void print_stat(void)
         return;
     }
     const pe_counts_t *k = c->counts();
+    if (!c->uart) s_missed = clk_missed();
     printf("PROG_EMU stat proto=%s running=1 edges=%lu rise=%lu fall=%lu nrst_edges=%lu frames=%lu "
            "errors=%lu timing=%lu missed=%lu late=%lu core_mhz=%lu\r\n",
            c->name, (unsigned long)s_edges, (unsigned long)s_rise, (unsigned long)s_fall,
@@ -1089,6 +1137,9 @@ static void print_stat(void)
                    "(edges merged or taken late), so the high/low times and the frames below are NOT the "
                    "pod's timing and the chip saw a damaged stream\r\n",
                    (unsigned long)s_missed, (unsigned long)s_late);
+            printf("PROG_EMU lost edge=%lu since_entry=%lu look_ns=%lu gap_ns=%lu (the first pulse not seen: edges "
+                   "before it, edges since the loop was entered, longest time between two looks, time since the last edge)\r\n",
+                   (unsigned long)s_lost.edge, (unsigned long)s_lost.since_entry, ns_of(s_lost.look), ns_of(s_lost.gap));
         }
         else
         {
