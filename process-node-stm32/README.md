@@ -164,6 +164,7 @@ With 8 MHz the fastest bitrate is 500 kbit/s; 1 Mbit/s needs a 16 MHz crystal.
 | `can regs` | dump MCP2515 registers |
 | `prog_emu <updi\|updimega\|updi2\|pic\|pic8\|pic18\|pic18q10\|c2\|c2early\|tpi\|tpi20\|tpi40\|tpi104\|pdi>` | answer as that chip for the pod's `prog_flash` (see [Chip emulators](#chip-emulators-prog_emu)); `PROG_EMU ok proto=.. chip=".."` |
 | `prog_emu stop` / `stat` / `clear` / `lock` / `list` | normal pins back; counters, timing and CRC32 of each memory; zero the counters; lock the chip; the chips |
+| `prog_emu idle <us>` | diagnostic: how long the clock must be quiet before the two-wire loop leaves (10 to 10000, 1000 after a start) |
 | `prog_emu dump <mem> <addr> <len>` | hex of an emulated memory (up to 4096 bytes), 32 bytes a line: `0040:<hex>` |
 
 Received frames print as `CAN rx id=0x123 ext=0 rtr=0 dlc=2 data=0102`.
@@ -314,7 +315,7 @@ per 2 us edge.
 (EXTI, priority 0), which then watches GPIOB's clock, reset and data pins in a tight loop (a look every
 few cycles) until the pod has been quiet for 1 ms, and returns. (It used to leave after 100 us, which is about
 the pod's wait between PIC18 Q Program Data commands: the loop then left and came back mid-stream, and the
-PIC18 jobs failed verify now and then or counted early commands.) Other interrupts wait meanwhile (the console is
+PIC18 jobs failed verify now and then or counted early commands. See "Leaving the loop" below for why.) Other interrupts wait meanwhile (the console is
 not served during a burst; the watchdog is kicked from the loop). Three things keep the handler short:
 - **The pin moves first.** After each edge the chip model is asked (`peek`) what it will drive after the next
   one; when that edge is noticed, PB12 is switched to it before the model runs (the model's own answer then
@@ -330,6 +331,16 @@ not served during a burst; the watchdog is kicked from the loop). Three things k
 timestamp). `missed` counts clock pulses the loop did not see at all: TIM12 counts PB14's rising edges in
 hardware, and the loop's own count is compared with it. It should stay 0, because the pod's phases are far
 longer than a look. A job that fails with `missed=0` and one pulse too few in `rise` lost it before the pin.
+
+**Leaving the loop.** Before it returns, the loop clears the EXTI pending bits and looks at the pins once more.
+The clear must have reached the EXTI before that look, so the register is read back in between: the write is
+buffered and APB2 runs at an eighth of the core clock, while GPIOB is read at full speed. Without the read back,
+an edge that came just after the look was cleared as well. Nothing woke the loop until the next edge, which
+brought the pin back to the level the loop remembered, so one whole clock pulse was lost (`missed=1`, and
+`since_entry=2` in the `PROG_EMU lost` line). With the 1 ms quiet time this took a pause of the pod that ended
+at just that moment, about 3 in 550 PIC jobs. `prog_emu idle <us>` sets the quiet time of the running emulator
+(10 to 10000, 1000 after a start): near the pod's 100 us wait the loop leaves thousands of times in one PIC18
+job, and the old code lost a pulse in 5 of 17 such jobs. `test_no_pulse_lost_when_the_loop_leaves` runs this.
 
 **`prog_emu trace`.** Two-wire: the first 512 clock edges (`trace arm` starts a new window), one line each:
 index, `t_ns` from the first edge, `dt_ns` since the previous one, the clock level after the edge, the data
