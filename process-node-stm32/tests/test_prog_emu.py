@@ -191,7 +191,7 @@ def emulator_gate(case, stat):
         if int(s["missed"]) or int(s["late"]):
             pytest.skip(f"emulator limit, not a pod result: timing_valid=0 missed={s['missed']} "
                         f"late={s['late']} edges={s['edges']} frames={s['frames']} errors={s['errors']} "
-                        f"(core {s['core_mhz']} MHz)")
+                        f"(core {s['core_mhz']} MHz); {stat.get('lost', {}).get('_line', '')[9:]}")
     else:
         u, m = stat.get("updi_wire", {}), stat.get("updi", {})
         if int(u.get("rx", 0)) > 0 and int(u.get("tx", 0)) == 0 and int(m.get("timing_viol", 0)) == 0:

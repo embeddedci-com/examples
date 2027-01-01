@@ -327,7 +327,9 @@ not served during a burst; the watchdog is kicked from the loop). Three things k
 - **Statistics are cheap.** `proc_ns_max` and `proc_ns_avg` in `stat` are the time from noticing an edge to
   having handled it; it must stay under the pod's shortest clock phase.
 `late` counts an edge that arrived while the previous one was handled (it is taken right after, with a late
-timestamp). `missed` stays 0 in this mode: the pod's phases are far longer than a look.
+timestamp). `missed` counts clock pulses the loop did not see at all: TIM12 counts PB14's rising edges in
+hardware, and the loop's own count is compared with it. It should stay 0, because the pod's phases are far
+longer than a look. A job that fails with `missed=0` and one pulse too few in `rise` lost it before the pin.
 
 **`prog_emu trace`.** Two-wire: the first 512 clock edges (`trace arm` starts a new window), one line each:
 index, `t_ns` from the first edge, `dt_ns` since the previous one, the clock level after the edge, the data
